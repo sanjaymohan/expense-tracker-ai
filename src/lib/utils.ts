@@ -96,7 +96,16 @@ export function getMonthlySummaries(expenses: Expense[]): MonthlySummary[] {
     .slice(-12);
 }
 
-export function exportToCSV(expenses: Expense[]): void {
+function triggerDownload(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
+export function exportAsCSV(expenses: Expense[], filename: string): void {
   const headers = ["Date", "Category", "Description", "Amount"];
   const rows = expenses
     .sort((a, b) => b.date.localeCompare(a.date))
@@ -104,12 +113,54 @@ export function exportToCSV(expenses: Expense[]): void {
 
   const csv = [headers.join(","), ...rows.map((r) => r.join(","))].join("\n");
   const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = `expenses-${format(new Date(), "yyyy-MM-dd")}.csv`;
-  link.click();
-  URL.revokeObjectURL(url);
+  triggerDownload(blob, `${filename}.csv`);
+}
+
+export function exportAsJSON(expenses: Expense[], filename: string): void {
+  const data = expenses
+    .sort((a, b) => b.date.localeCompare(a.date))
+    .map((e) => ({
+      date: e.date,
+      category: e.category,
+      description: e.description,
+      amount: e.amount,
+    }));
+
+  const json = JSON.stringify(data, null, 2);
+  const blob = new Blob([json], { type: "application/json" });
+  triggerDownload(blob, `${filename}.json`);
+}
+
+export async function exportAsPDF(expenses: Expense[], filename: string): Promise<void> {
+  const { default: jsPDF } = await import("jspdf");
+  const { default: autoTable } = await import("jspdf-autotable");
+
+  const doc = new jsPDF();
+  const sorted = expenses.sort((a, b) => b.date.localeCompare(a.date));
+
+  doc.setFontSize(18);
+  doc.text("Expense Report", 14, 20);
+
+  doc.setFontSize(10);
+  doc.setTextColor(100);
+  doc.text(`Generated on ${format(new Date(), "MMM d, yyyy")}`, 14, 28);
+  doc.text(`Total: $${sorted.reduce((s, e) => s + e.amount, 0).toFixed(2)} | Records: ${sorted.length}`, 14, 34);
+
+  autoTable(doc, {
+    startY: 42,
+    head: [["Date", "Category", "Description", "Amount"]],
+    body: sorted.map((e) => [
+      e.date,
+      e.category,
+      e.description,
+      `$${e.amount.toFixed(2)}`,
+    ]),
+    styles: { fontSize: 9 },
+    headStyles: { fillColor: [79, 70, 229] },
+    alternateRowStyles: { fillColor: [245, 245, 255] },
+  });
+
+  doc.save(`${filename}.pdf`);
 }
 
 export const CATEGORY_COLORS: Record<Category, string> = {
